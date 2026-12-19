@@ -1,0 +1,43 @@
+# Publishes a Noted APK as a GitHub Release when drop/version.json changes on main.
+# Put exactly one APK in drop/ next to version.json; the APK's SHA-256 must match version.json.
+name: Release APK
+on:
+  push:
+    branches: [main]
+    paths: [drop/version.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check APK against version.json
+        id: v
+        run: |
+          set -euo pipefail
+          name=$(jq -r .versionName drop/version.json)
+          want=$(jq -r .sha256 drop/version.json)
+          url=$(jq -r .url drop/version.json)
+          file="drop/$(basename "$url")"
+          test -f "$file" || { echo "missing $file"; exit 1; }
+          got=$(sha256sum "$file" | cut -d' ' -f1)
+          test "$got" = "$want" || { echo "sha256 mismatch: $got != $want"; exit 1; }
+          test "$url" = "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${name}/$(basename "$file")" || { echo "url does not match v$name"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"; echo "file=$file" >> "$GITHUB_OUTPUT"
+          jq -r '.notes // ""' drop/version.json > notes.txt
+      - name: Create release (skips if it already exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.v.outputs.name }}"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already released"; exit 0; fi
+          gh release create "$tag" "${{ steps.v.outputs.file }}" --title "Noted ${{ steps.v.outputs.name }}" --notes-file notes.txt
+      - name: Verify download
+        run: |
+          set -euo pipefail
+          sleep 5
+          curl -fsSL -o /tmp/a.apk "$(jq -r .url drop/version.json)"
+          test "$(sha256sum /tmp/a.apk | cut -d' ' -f1)" = "$(jq -r .sha256 drop/version.json)"
