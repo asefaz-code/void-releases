@@ -202,10 +202,20 @@ export async function fetchSource(s, hub = HUBS[0], now = Date.now()) {
   const kind = hub.kinds.includes(s.kind) ? s.kind : hub.kinds[0];
   const longText = (hub.longTextKinds || []).includes(kind);
   const page = await download(s.url);
-  if (!page) return [];
-  let xml = /^\s*<\?xml|<rss\b|<feed\b/i.test(page.slice(0, 2000)) ? page : null;
-  if (!xml) { const feed = discoverFeed(page, s.url); if (feed) xml = await download(feed); }
-  const rows = xml ? parseFeed(xml) : headlines(page, s.url);
+  let rows = [];
+  if (page) {
+    let xml = /^\s*<\?xml|<rss\b|<feed\b/i.test(page.slice(0, 2000)) ? page : null;
+    if (!xml) { const feed = discoverFeed(page, s.url); if (feed) xml = await download(feed); }
+    rows = xml ? parseFeed(xml) : headlines(page, s.url);
+  }
+  // Some sites (earki.co, banglastream.net) refuse cloud servers such as GitHub runners.
+  // Fall back to Google News' public RSS for that site: headlines and links only.
+  if (!rows.length) {
+    const u = new URL(s.url);
+    const q = encodeURIComponent(`site:${u.host.replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}`);
+    const gn = await download(`https://news.google.com/rss/search?q=${q}&hl=bn&gl=BD&ceid=BD:bn`);
+    rows = gn ? parseFeed(gn).map((r) => ({ ...r, title: r.title.replace(/\s+-\s+[^-]{1,60}$/, ''), desc: '' })) : [];
+  }
   return rows
     .map((r) => ({ text: (longText && r.desc.length >= 20 && r.desc.length <= 400 ? r.desc : r.title).slice(0, MAX_TEXT), url: r.link || s.url }))
     .filter((r) => r.text)
