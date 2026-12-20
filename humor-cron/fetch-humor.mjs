@@ -27,6 +27,13 @@ export function QUOTE_DEFAULTS() {
     { id: 'gr-marx', name: 'Karl Marx', url: 'https://www.goodreads.com/author/quotes/7084.Karl_Marx', kind: 'quote', enabled: true },
     { id: 'gr-marxism', name: 'Marxism', url: 'https://www.goodreads.com/quotes/tag/marxism', kind: 'quote', enabled: true },
     { id: 'gr-poetry', name: 'Poetry', url: 'https://www.goodreads.com/quotes/tag/poetry', kind: 'poem', enabled: true },
+    // Bangla lines straight from Bangla Wikiquote (read as wikitext, so the page layout doesn't matter).
+    { id: 'bnwq-tagore', name: 'রবীন্দ্রনাথ ঠাকুর', url: 'https://bn.wikiquote.org/wiki/রবীন্দ্রনাথ_ঠাকুর', kind: 'poem', enabled: true },
+    { id: 'bnwq-nazrul', name: 'কাজী নজরুল ইসলাম', url: 'https://bn.wikiquote.org/wiki/কাজী_নজরুল_ইসলাম', kind: 'poem', enabled: true },
+    { id: 'bnwq-jibanananda', name: 'জীবনানন্দ দাশ', url: 'https://bn.wikiquote.org/wiki/জীবনানন্দ_দাশ', kind: 'poem', enabled: true },
+    { id: 'bnwq-sarat', name: 'শরৎচন্দ্র চট্টোপাধ্যায়', url: 'https://bn.wikiquote.org/wiki/শরৎচন্দ্র_চট্টোপাধ্যায়', kind: 'quote', enabled: true },
+    { id: 'bnwq-rokeya', name: 'বেগম রোকেয়া', url: 'https://bn.wikiquote.org/wiki/বেগম_রোকেয়া', kind: 'quote', enabled: true },
+    { id: 'bnwq-probad', name: 'বাংলা প্রবাদ', url: 'https://bn.wikiquote.org/wiki/বাংলা_প্রবাদ', kind: 'quote', enabled: true },
   ];
 }
 
@@ -81,7 +88,7 @@ export function headlines(html, base) {
 }
 
 // ---------- Quotes (Ember): short lines from quote pages, wikiquote pages, blockquotes or feeds
-const QUOTE_MIN = 12, QUOTE_MAX = 200, QUOTE_LINES = 3;
+const QUOTE_MIN = 16, QUOTE_MAX = 200, QUOTE_LINES = 3;
 const NAMED = { ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', mdash: '—', ndash: '–', hellip: '…', laquo: '«', raquo: '»' };
 const decodeKeepLines = (s) => decode(String(s).replace(/&(ldquo|rdquo|lsquo|rsquo|mdash|ndash|hellip|laquo|raquo);/g, (_, n) => NAMED[n]).replace(/<br\s*\/?>/gi, ' QLBRQ ')).replace(/\s*QLBRQ\s*/g, '\n').trim();
 const unquote = (s) => s.replace(/^[\s"'“”‘’«»]+|[\s"'“”‘’«»]+$/g, '').trim();
@@ -126,6 +133,40 @@ export function extractQuotes(html, base) {
   return out;
 }
 
+/** Wikiquote article wikitext → top-level quotes (stops at "quotes about…", references and links). */
+export function wikiquoteRaw(wt, author) {
+  const stop = /^==+\s*(.*নিয়ে.*|.*সম্পর্কে.*|বহিঃসংযোগ|তথ্যসূত্র|আরও দেখুন|উৎস|Quotes about.*|Disputed|Misattributed|See also|External links|References|Sources)\s*==+\s*$/i;
+  const out = [];
+  for (const line of String(wt).split('\n')) {
+    if (stop.test(line.trim())) break;
+    if (!/^\*(?![*:])/.test(line)) continue;
+    let t = line.slice(1)
+      .replace(/<ref[^>]*\/>/gi, '').replace(/<ref[\s\S]*?<\/ref>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/\{\{[^{}]*\}\}/g, '')
+      .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+      .replace(/\[https?:\/\/\S+\s+([^\]]*)\]/g, '$1').replace(/\[https?:\/\/\S+\]/g, '')
+      .replace(/'{2,}/g, '').replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .trim();
+    // Drop a trailing attribution like " - Tagore, Stray Birds (1916)".
+    const tail = t.match(/\s+[-–—―]\s*([^\n\-–—―]{1,80})$/);
+    if (tail && (/[,(০-৯0-9]/.test(tail[1]) || (author && tail[1].includes(author.split(' ')[0])))) t = t.slice(0, tail.index).trim();
+    if (!t || /^[:—–-]/.test(t)) continue;
+    out.push({ text: t, author });
+  }
+  return out;
+}
+
+async function wikiquoteRows(url) {
+  const m = String(url).match(/^(https:\/\/[a-z-]+\.wikiquote\.org)\/wiki\/([^?#]+)/i);
+  if (!m) return null;
+  const title = decodeURIComponent(m[2]);
+  const wt = await download(`${m[1]}/w/index.php?action=raw&title=${encodeURIComponent(title)}`);
+  if (!wt || /^\s*</.test(wt)) return null;
+  return wikiquoteRaw(wt, title.replace(/_/g, ' '));
+}
+
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 async function fetchQuotes(s, hub, now) {
@@ -133,10 +174,10 @@ async function fetchQuotes(s, hub, now) {
   // Goodreads lists 30 quotes a page: read a random one of the first 5 pages so the strip keeps changing.
   let url = s.url;
   if (/goodreads\.com\/(quotes\/tag|author\/quotes|work\/quotes)/i.test(url) && !/[?&]page=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'page=' + (1 + Math.floor(Math.random() * 5));
-  const page = await download(url);
-  if (!page) return [];
-  let rows;
-  if (/^\s*<\?xml|<rss\b|<feed\b/i.test(page.slice(0, 2000))) {
+  let rows = await wikiquoteRows(s.url).catch(() => null);
+  const page = rows ? '' : await download(url);
+  if (!rows && !page) return [];
+  if (rows) { /* wikitext rows */ } else if (/^\s*<\?xml|<rss\b|<feed\b/i.test(page.slice(0, 2000))) {
     rows = parseFeed(page).map((r) => (r.desc.length > r.title.length ? { text: r.desc, author: r.title.length <= 40 ? r.title : '' } : { text: r.title, author: '' }));
   } else rows = extractQuotes(page, s.url);
   const source = s.name || new URL(s.url).host;
@@ -187,7 +228,14 @@ async function main() {
 async function runHub(shared, hub) {
   console.log(`— ${hub.sources} → ${hub.feed}`);
   const saved = (await shared.doc(hub.sources).get());
-  const src = saved.exists ? (saved.data()?.sources ?? []) : (hub.defaults ?? []);
+  let src = saved.exists ? (saved.data()?.sources ?? []) : (hub.defaults ?? []);
+  // One time: a saved Ember list made before the Bangla Wikiquote sources existed gets them added.
+  if (hub.quotes && saved.exists && !saved.data()?.bnV1) {
+    const have = new Set(src.map((x) => x.id));
+    src = [...src, ...(hub.defaults ?? []).filter((d) => d.id.startsWith('bnwq-') && !have.has(d.id))].slice(0, 40);
+    await shared.doc(hub.sources).set({ sources: src, bnV1: true, updatedAt: Date.now() }, { merge: true });
+    console.log('added the Bangla Wikiquote sources');
+  }
   const enabled = src.filter((s) => s && s.url && s.enabled !== false);
   console.log(`${enabled.length} enabled sources`);
   if (!enabled.length) return;
