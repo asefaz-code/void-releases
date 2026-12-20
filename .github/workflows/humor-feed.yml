@@ -1,0 +1,23 @@
+name: Link hubs (humor hourly, Ember every 30 min)
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'   # every 30 minutes (UTC). Humor runs at :07 only; Ember quotes run both times.
+  workflow_dispatch: {}      # "Run workflow" button: refreshes every hub at once
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+        working-directory: humor-cron
+      - run: node fetch-humor.mjs
+        working-directory: humor-cron
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RUN_ALL: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
