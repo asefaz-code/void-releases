@@ -1,0 +1,26 @@
+name: Weather and air quality (hourly)
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch: {}
+  push:                    # on the work branch: a dry run that saves nothing
+    branches: [weather-job]
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+        working-directory: humor-cron
+      - run: node fetch-weather.mjs
+        working-directory: humor-cron
+        env:
+          IQAIR_API_KEY: ${{ secrets.IQAIR_API_KEY }}
+          DRY_RUN: ${{ github.event_name == 'push' && '1' || '' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
