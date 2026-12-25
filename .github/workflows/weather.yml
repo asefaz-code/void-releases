@@ -4,8 +4,6 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch: {}
-  push:                    # on the work branch: a dry run that saves nothing
-    branches: [weather-job]
 
 jobs:
   fetch:
@@ -22,5 +20,4 @@ jobs:
         working-directory: humor-cron
         env:
           IQAIR_API_KEY: ${{ secrets.IQAIR_API_KEY }}
-          DRY_RUN: ${{ github.event_name == 'push' && '1' || '' }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
