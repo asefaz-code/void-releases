@@ -248,16 +248,18 @@ async function runHub(shared, hub) {
   }
   const enabled = src.filter((s) => s && s.url && s.enabled !== false);
   console.log(`${enabled.length} enabled sources`);
-  if (!enabled.length) return;
   const fetched = [];
   for (const s of enabled) {
     try { const items = await fetchSource(s, hub); console.log(`${s.name || s.url}: ${items.length}`); fetched.push(...items); }
     catch (e) { console.log(`${s.name || s.url}: failed (${e.message})`); }
   }
-  if (!fetched.length) { console.log('nothing fetched'); return; }
-  // A removed or turned-off source's old items leave the feed on the next run.
+  // A removed or turned-off source's old items leave the feed on this run, even when nothing new came in
+  // (Ember items carry the link they came from; humor items carry the source's name).
   const live = new Set(enabled.map((s) => s.url));
-  const old = ((await shared.doc(hub.feed).get()).data()?.items ?? []).filter((it) => !hub.quotes || live.has(it.url));
+  const liveNames = new Set(enabled.flatMap((s) => { try { return [s.name || new URL(s.url).host, new URL(s.url).host]; } catch { return [s.name || '']; } }));
+  const before = (await shared.doc(hub.feed).get()).data()?.items ?? [];
+  const old = before.filter((it) => (hub.quotes ? live.has(it.url) : !it.source || liveNames.has(it.source)));
+  if (!fetched.length && old.length === before.length) { console.log('nothing fetched'); return; }
   const key2 = (it) => hub.quotes ? (it.text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') : `${it.url}|${(it.text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')}`;
   const seen = new Set();
   const merged = [...fetched, ...old]
