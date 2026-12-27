@@ -16,17 +16,37 @@ export const HUBS = [
 ];
 // Ember (the quote strip under Home): default sources for Bangla quotes, Tagore, Nazrul, Rumi, Sufism, Marx and poetry.
 // Keep this list in sync with EMBER_DEFAULTS in the web app (src/ember.js) and the phone app (EmberSources.kt).
+// Goodreads answers tag pages (goodreads.com/quotes/tag/...) with an empty 202 page, so they give no lines.
+// One time, a saved list's tag links are swapped, in place, for these (switched on/off stays as it was).
+export const TAG_SWAPS = {
+  'https://www.goodreads.com/quotes/tag/bangla': 'bnwq-humayun',
+  'https://www.goodreads.com/quotes/tag/bengali': 'bnwq-lalon',
+  'https://www.goodreads.com/quotes/tag/sufism': 'wq-hafez',
+  'https://www.goodreads.com/quotes/tag/marxism': 'wq-lenin',
+  'https://www.goodreads.com/quotes/tag/poetry': 'gr-neruda',
+};
+export function swapTagLinks(src, defaults) {
+  const byId = Object.fromEntries(defaults.map((d) => [d.id, d]));
+  const have = new Set(src.map((x) => x && x.url));
+  const out = [];
+  for (const x of src) {
+    const to = x && byId[TAG_SWAPS[String(x.url || '').replace(/[?#].*$/, '').replace(/\/+$/, '')]];
+    if (!to) { out.push(x); continue; }
+    if (!have.has(to.url)) { out.push({ ...to, enabled: x.enabled !== false }); have.add(to.url); }
+  }
+  return out;
+}
 export function QUOTE_DEFAULTS() {
   return [
-    { id: 'gr-bangla', name: 'Bangla quotes', url: 'https://www.goodreads.com/quotes/tag/bangla', kind: 'quote', enabled: true },
-    { id: 'gr-bengali', name: 'Bengali lines', url: 'https://www.goodreads.com/quotes/tag/bengali', kind: 'poem', enabled: true },
+    { id: 'bnwq-humayun', name: 'হুমায়ূন আহমেদ', url: 'https://bn.wikiquote.org/wiki/হুমায়ূন_আহমেদ', kind: 'quote', enabled: true },
+    { id: 'bnwq-lalon', name: 'লালন', url: 'https://bn.wikiquote.org/wiki/লালন', kind: 'poem', enabled: true },
     { id: 'gr-tagore', name: 'Rabindranath Tagore', url: 'https://www.goodreads.com/author/quotes/36913.Rabindranath_Tagore', kind: 'poem', enabled: true },
     { id: 'wq-nazrul', name: 'Kazi Nazrul Islam', url: 'https://en.wikiquote.org/wiki/Kazi_Nazrul_Islam', kind: 'poem', enabled: true },
     { id: 'gr-rumi', name: 'Rumi', url: 'https://www.goodreads.com/author/quotes/875661.Rumi', kind: 'poem', enabled: true },
-    { id: 'gr-sufism', name: 'Sufism', url: 'https://www.goodreads.com/quotes/tag/sufism', kind: 'quote', enabled: true },
+    { id: 'wq-hafez', name: 'Hafez', url: 'https://en.wikiquote.org/wiki/Hafez', kind: 'poem', enabled: true },
     { id: 'gr-marx', name: 'Karl Marx', url: 'https://www.goodreads.com/author/quotes/7084.Karl_Marx', kind: 'quote', enabled: true },
-    { id: 'gr-marxism', name: 'Marxism', url: 'https://www.goodreads.com/quotes/tag/marxism', kind: 'quote', enabled: true },
-    { id: 'gr-poetry', name: 'Poetry', url: 'https://www.goodreads.com/quotes/tag/poetry', kind: 'poem', enabled: true },
+    { id: 'wq-lenin', name: 'Vladimir Lenin', url: 'https://en.wikiquote.org/wiki/Vladimir_Lenin', kind: 'quote', enabled: true },
+    { id: 'gr-neruda', name: 'Pablo Neruda', url: 'https://www.goodreads.com/author/quotes/4026.Pablo_Neruda', kind: 'poem', enabled: true },
     // Bangla lines straight from Bangla Wikiquote (read as wikitext, so the page layout doesn't matter).
     { id: 'bnwq-tagore', name: 'রবীন্দ্রনাথ ঠাকুর', url: 'https://bn.wikiquote.org/wiki/রবীন্দ্রনাথ_ঠাকুর', kind: 'poem', enabled: true },
     { id: 'bnwq-nazrul', name: 'কাজী নজরুল ইসলাম', url: 'https://bn.wikiquote.org/wiki/কাজী_নজরুল_ইসলাম', kind: 'poem', enabled: true },
@@ -246,10 +266,17 @@ async function runHub(shared, hub) {
     await shared.doc(hub.sources).set({ sources: src, bnV1: true, updatedAt: Date.now() }, { merge: true });
     console.log('added the Bangla Wikiquote sources');
   }
+  if (hub.quotes && saved.exists && !saved.data()?.tagV1) {
+    src = swapTagLinks(src, hub.defaults ?? []);
+    await shared.doc(hub.sources).set({ sources: src, tagV1: true, updatedAt: Date.now() }, { merge: true });
+    console.log('swapped the Goodreads tag links');
+  }
   const enabled = src.filter((s) => s && s.url && s.enabled !== false);
   console.log(`${enabled.length} enabled sources`);
   const fetched = [];
-  for (const s of enabled) {
+  for (const [i, s] of enabled.entries()) {
+    // Wikiquote answers empty when asked many pages back to back, so space the quote sources out a little.
+    if (hub.quotes && i) await new Promise((r) => setTimeout(r, 2000));
     try { const items = await fetchSource(s, hub); console.log(`${s.name || s.url}: ${items.length}`); fetched.push(...items); }
     catch (e) { console.log(`${s.name || s.url}: failed (${e.message})`); }
   }
